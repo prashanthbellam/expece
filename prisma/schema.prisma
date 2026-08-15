@@ -1,0 +1,105 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ChunkType {
+  EXPENSE
+  INVESTMENT
+  SAVINGS
+  LIQUID_FUND
+  OTHER
+}
+
+enum TransactionType {
+  ALLOCATION
+  EXPENSE
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  REVERSAL
+}
+
+model User {
+  id        String   @id @db.Uuid
+  email     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  incomes      Income[]
+  chunks       Chunk[]
+  transactions Transaction[]
+
+  @@map("users")
+}
+
+model Income {
+  id        String   @id @default(cuid())
+  userId    String   @db.Uuid
+  amount    Decimal  @db.Decimal(14, 2)
+  source    String
+  date      DateTime @db.Date
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id])
+  allocations Transaction[]
+
+  @@index([userId, date])
+  @@map("incomes")
+}
+
+model Chunk {
+  id          String    @id @default(cuid())
+  userId      String    @db.Uuid
+  name        String
+  description String?
+  type        ChunkType @default(EXPENSE)
+  isArchived  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user            User          @relation(fields: [userId], references: [id])
+  transactions    Transaction[] @relation("ChunkTxns")
+  counterpartTxns Transaction[] @relation("RelatedChunkTxns")
+
+  @@unique([userId, name])
+  @@index([userId, isArchived])
+  @@map("chunks")
+}
+
+model Transaction {
+  id              String          @id @default(cuid())
+  userId          String          @db.Uuid
+  chunkId         String
+  type            TransactionType
+  // Always positive; direction is derived from `type`.
+  amount          Decimal         @db.Decimal(14, 2)
+  date            DateTime        @db.Date
+  description     String
+  notes           String?
+  relatedChunkId  String?
+  transferGroupId String?
+  incomeId        String?
+  reversesId      String?         @unique
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id])
+  chunk        Chunk        @relation("ChunkTxns", fields: [chunkId], references: [id])
+  relatedChunk Chunk?       @relation("RelatedChunkTxns", fields: [relatedChunkId], references: [id])
+  income       Income?      @relation(fields: [incomeId], references: [id])
+  reverses     Transaction? @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy   Transaction? @relation("Reversal")
+
+  @@index([userId, date])
+  @@index([userId, chunkId, date])
+  @@index([userId, type])
+  @@index([transferGroupId])
+  @@map("transactions")
+}
